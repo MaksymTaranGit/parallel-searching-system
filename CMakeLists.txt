@@ -47,8 +47,9 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(Crow nlohmann_json httplib)
 
-add_executable(search_server
-    src/main.cpp
+option(BUILD_TESTS "Build unit tests" OFF)
+
+add_library(search_core_lib STATIC
     src/core/thread_pool.cpp
     src/core/hash_table.cpp
     src/core/index_shard.cpp
@@ -56,18 +57,29 @@ add_executable(search_server
     src/nlp/tokenizer.cpp
     src/nlp/ollama_client.cpp
     src/engine/search_engine.cpp
-    src/api/server_controller.cpp
 )
 
-target_include_directories(search_server PRIVATE
+target_include_directories(search_core_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+target_link_libraries(search_core_lib
+    PUBLIC
+        Threads::Threads
+    PRIVATE
+        nlohmann_json::nlohmann_json
+        httplib::httplib
+)
+
+add_executable(search_server
+    src/main.cpp
+    src/api/server_controller.cpp
+)
+
 target_link_libraries(search_server PRIVATE
+    search_core_lib
     Crow::Crow
     nlohmann_json::nlohmann_json
-    httplib::httplib
-    Threads::Threads
 )
 
 add_executable(search
@@ -85,10 +97,56 @@ target_link_libraries(search PRIVATE
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(search_core_lib PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(search_server PRIVATE -Wall -Wextra -Wpedantic)
 elseif(MSVC)
+    target_compile_options(search_core_lib PRIVATE /utf-8)
     target_compile_options(search_server PRIVATE /utf-8)
 endif()
 if(WIN32)
-    target_compile_definitions(search_server PRIVATE _WIN32_WINNT=0x0A00)
+    target_compile_definitions(search_core_lib PUBLIC _WIN32_WINNT=0x0A00)
+endif()
+
+if(BUILD_TESTS)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        googletest
+        GIT_REPOSITORY https://github.com/google/googletest.git
+        GIT_TAG v1.15.2
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(googletest)
+
+    enable_testing()
+    include(GoogleTest)
+
+    add_executable(unit_tests
+        tests/test_hash_table.cpp
+        tests/test_thread_pool.cpp
+        tests/test_inverted_index.cpp
+        tests/test_tokenizer.cpp
+        tests/test_search_engine.cpp
+        tests/test_ollama_client.cpp
+    )
+
+    target_include_directories(unit_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+    )
+
+    target_link_libraries(unit_tests PRIVATE
+        search_core_lib
+        GTest::gtest_main
+        nlohmann_json::nlohmann_json
+        httplib::httplib
+        Threads::Threads
+    )
+
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(unit_tests PRIVATE -Wall -Wextra -Wpedantic)
+    elseif(MSVC)
+        target_compile_options(unit_tests PRIVATE /utf-8)
+    endif()
+
+    gtest_discover_tests(unit_tests DISCOVERY_TIMEOUT 30)
 endif()

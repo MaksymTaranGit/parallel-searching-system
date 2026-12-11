@@ -17,6 +17,14 @@ COPY clients/cli ./clients/cli
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release && \
     cmake --build build --target search_server search -j"$(nproc)"
 
+FROM builder AS test
+
+COPY tests ./tests
+
+RUN cmake -B build -DBUILD_TESTS=ON && \
+    cmake --build build --target unit_tests -j"$(nproc)" && \
+    ctest --test-dir build --output-on-failure
+
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
